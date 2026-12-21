@@ -1,0 +1,12 @@
+# The Pages project runs this pipeline from its own protected main branch.
+workflow:
+  rules:
+    - if: '$CI_PROJECT_PATH == "kitdoctor/kitdoctor.gitlab.io" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && ($CI_PIPELINE_SOURCE == "pipeline" || $CI_PIPELINE_SOURCE == "web" || $CI_PIPELINE_SOURCE == "api")'
+
+publish-download:
+  image: python:3.13-bookworm
+  resource_group: pages
+  script:
+    - python3 ci/deploy.py
+  pages:
+    publish: public

@@ -1,0 +1,113 @@
+# Fork merge requests run the Linux checks. Only protected upstream main can publish.
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_PROJECT_ID == "90575967" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true"'
+
+stages: [build, package, release, deploy]
+
+.main:
+  rules:
+    - if: '$CI_PROJECT_ID == "90575967" && $CI_COMMIT_BRANCH == "main" && $CI_COMMIT_REF_PROTECTED == "true" && $CI_PIPELINE_SOURCE != "merge_request_event"'
+
+variables:
+  CARGO_HOME: "$CI_PROJECT_DIR/.cache/cargo"
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "4"
+  CARGO_TERM_COLOR: "never"
+  DEBIAN_FRONTEND: noninteractive
+
+.compile:
+  tags: [saas-linux-medium-amd64]
+  stage: build
+  image: rust:1.100.1-bookworm@sha256:ee8a3230f0354f37138a93947f3e75893448215e160623e125340aa2da114b1d
+  interruptible: true
+  cache:
+    key:
+      prefix: "rust-1.100.1-$CI_JOB_NAME"
+      files: [Cargo.lock]
+    paths:
+      - .cache/cargo/registry/index/
+      - .cache/cargo/registry/cache/
+      - target/
+  before_script:
+    - mkdir -p dist
+    - rustc -V
+    - apt-get update -qq
+  artifacts:
+    expire_in: 2 days
+    paths: [dist/]
+
+linux:
+  extends: .compile
+  script:
+    - apt-get install -yqq --no-install-recommends libasound2-dev pkg-config libwayland-dev libxkbcommon-dev libxkbcommon-x11-0 libx11-xcb1 libxcursor1 libxi6 libxrandr2 libgl1-mesa-dri libgl1 libegl1 xvfb xauth fonts-dejavu-core
+    - cargo test --locked --release -- --include-ignored
+    - cargo build --locked --release
+    - install -m755 target/release/KitDoctor dist/KitDoctor-linux
+    - ldd dist/KitDoctor-linux
+    - LIBGL_ALWAYS_SOFTWARE=1 timeout 60s xvfb-run -a -s "-screen 0 1440x900x24" dist/KitDoctor-linux --smoke-test
+
+windows:
+  extends: [.compile, .main]
+  script:
+    - apt-get install -yqq --no-install-recommends gcc-mingw-w64-x86-64-posix
+    - rustup target add x86_64-pc-windows-gnu
+    - cargo build --locked --release --target x86_64-pc-windows-gnu
+    - cp target/x86_64-pc-windows-gnu/release/KitDoctor.exe dist/KitDoctor.exe
+    - x86_64-w64-mingw32-objdump -p dist/KitDoctor.exe | grep 'DLL Name'
+
+macos:
+  extends: [.compile, .main]
+  variables:
+    MACOSX_DEPLOYMENT_TARGET: "12.0"
+    CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: rust-lld
+    CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER: rust-lld
+  script:
+    - apt-get install -yqq --no-install-recommends python3
+    - rustup target add aarch64-apple-darwin x86_64-apple-darwin
+    - export SDKROOT="$CI_PROJECT_DIR/.build/MacOSX.sdk"
+    - curl --fail --retry 3 -sSL https://static.crates.io/crates/cross-sysroot/cross-sysroot-0.7.2.crate -o /tmp/cross.tgz
+    - python3 ci/macos_links.py "$SDKROOT" /tmp/cross.tgz
+    - cargo build --locked --release --target x86_64-apple-darwin --target aarch64-apple-darwin
+    - cp target/aarch64-apple-darwin/release/KitDoctor dist/KitDoctor-arm64
+    - cp target/x86_64-apple-darwin/release/KitDoctor dist/KitDoctor-x64
+
+package:
+  extends: .main
+  stage: package
+  image: python:3.13-bookworm
+  interruptible: true
+  script:
+    - curl --fail --retry 3 -sSL https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign/0.29.0/apple-codesign-0.29.0-x86_64-unknown-linux-musl.tar.gz -o /tmp/rc.tar.gz
+    - echo "dbe85cedd8ee4217b64e9a0e4c2aef92ab8bcaaa41f20bde99781ff02e600002  /tmp/rc.tar.gz" | sha256sum -c -
+    - tar -xzf /tmp/rc.tar.gz --strip-components=1 -C /tmp --wildcards '*/rcodesign'
+    - python3 ci/package.py /tmp/rcodesign
+  artifacts:
+    expire_in: 2 days
+    paths: [dist/packages/]
+
+release:
+  extends: .main
+  stage: release
+  image: python:3.13-bookworm
+  resource_group: pages
+  dependencies: [package]
+  script:
+    - test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$CI_COMMIT_SHA"
+    - python3 ci/publish.py release
+
+publish-download:
+  extends: .main
+  stage: deploy
+  inherit:
+    variables: false
+  trigger:
+    project: kitdoctor/kitdoctor.gitlab.io
+    branch: main
+    strategy: mirror
+    forward:
+      yaml_variables: false
+      pipeline_variables: false
