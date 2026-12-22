@@ -18,7 +18,7 @@ Clicking pads while disconnected previews their velocity meters. It does not pla
 
 1. In **Live monitor**, select your **MIDI input** and choose **Connect**. If your kit is missing, connect it, turn it on and select the refresh icon beside the input.
 2. Play each pad, rim, cymbal bow, edge and bell. Try the hi-hat open and closed. **Notes** shows the distinct MIDI notes. **Messages** includes pedal and aftertouch data.
-3. In **Bindings**, match each note to its actual in-game lane or choose **Unbound**. Check **These lanes match my game** when done. Newly discovered notes need review.
+3. In **Bindings**, match each note to its actual in-game lane or choose **Unbound**. Check **These lanes match my game** when done. Newly discovered notes need review. YARG players can choose **Load from YARG…** and open `bindings.json` from YARG’s `profiles` folder to copy the lanes and velocity thresholds of a drum profile. KitDoctor only reads that file.
 4. In **Settings**, choose your module brand and set the velocity threshold used by your game. Zero turns off the soft-hit check. You can override this threshold for individual notes in **Bindings**.
 5. Choose **Record**, play for a minute, then **Stop**. Try soft strokes, loud strokes, fills and isolated kicks. Use **Save recording** to keep the take as JSON.
 6. Review **Results** and open **Suggested fixes**. Adjust one setting on the kit or in the game and repeat the test. Flags are estimates. Fast intentional strokes can look like double triggers.

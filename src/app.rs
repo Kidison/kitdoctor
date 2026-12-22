@@ -6,6 +6,7 @@ use crate::drummap::{self, Pad};
 use crate::midi_in::{self, Connection};
 use crate::model::*;
 use crate::report;
+use crate::yarg;
 use eframe::egui::{self, *};
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
@@ -78,6 +79,8 @@ struct Session {
     include_raw: bool,
     binding_filter: String,
     confirm_reset: bool,
+    /// Drum maps read from YARG, waiting for the user to pick one.
+    yarg_maps: Vec<yarg::DrumMap>,
     toggle_demo: bool,
 }
 enum Pending {

@@ -46,3 +46,4 @@ src/main.rs
 src/midi_in.rs
 src/model.rs
 src/report.rs
+src/yarg.rs

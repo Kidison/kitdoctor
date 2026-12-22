@@ -12,6 +12,7 @@ mod drummap;
 mod midi_in;
 mod model;
 mod report;
+mod yarg;
 
 // winit resolves monitor IDs during AppKit launch. On all supported macOS
 // versions (12+), ColorSync provides both display UUID conversions.

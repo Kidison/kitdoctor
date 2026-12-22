@@ -1,12 +1,84 @@
 use super::*;
 
 impl Session {
+    fn pick_yarg(&mut self) {
+        if self.playback.is_some() {
+            self.notify("Exit the demo before loading your YARG bindings.", true);
+            return;
+        }
+        let mut dialog = rfd::FileDialog::new()
+            .set_title("Choose bindings.json from YARG's profiles folder")
+            .add_filter("YARG bindings", &["json", "bak"]);
+        if let Some(dir) = yarg::profiles_dir() {
+            dialog = dialog.set_directory(dir);
+        }
+        if let Some(path) = dialog.pick_file() {
+            self.load_yarg(&path);
+        }
+    }
+    pub(super) fn load_yarg(&mut self, path: &std::path::Path) {
+        self.yarg_maps.clear();
+        match yarg::load(path) {
+            Ok(maps) => {
+                self.notice = None;
+                self.yarg_maps = maps;
+            }
+            Err(e) => self.notify(e, true),
+        }
+    }
+    pub(super) fn apply_yarg(&mut self, map: &yarg::DrumMap) {
+        map.apply(&mut self.settings);
+        self.yarg_maps.clear();
+        self.confirm_reset = false;
+        let mut text = format!("Loaded {} notes from {}.", map.notes.len(), map.profile);
+        if !map.clashes.is_empty() {
+            let notes: Vec<_> = map.clashes.iter().map(u8::to_string).collect();
+            text += &format!(
+                " Check these notes. YARG binds them to more than one lane: {}.",
+                notes.join(", ")
+            );
+        }
+        self.notify(text, !map.clashes.is_empty());
+    }
+    fn yarg_card(&mut self, ui: &mut Ui) {
+        let mut picked = None;
+        card(ui).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if self.yarg_maps.is_empty() {
+                ui.horizontal_wrapped(|ui| {
+                    if action(ui, Icon::Open, "Load from YARG…", Kind::Neutral, true).clicked() {
+                        self.pick_yarg();
+                    }
+                    ui.weak("Copy lanes and velocity thresholds from a YARG profile.");
+                });
+                return;
+            }
+            section(ui, Icon::Open, "Choose a YARG profile");
+            ui.weak("This replaces all lanes and thresholds here. Your labels stay. Notes missing from the profile become Unbound.");
+            for (i, map) in self.yarg_maps.iter().enumerate() {
+                let text = format!("{} · {} · {} notes", map.profile, map.mode, map.notes.len());
+                ui.push_id(i, |ui| {
+                    if action(ui, Icon::Drum, &text, Kind::Primary, true).clicked() {
+                        picked = Some(i);
+                    }
+                });
+            }
+            if ui.button("Cancel").clicked() {
+                self.yarg_maps.clear();
+            }
+        });
+        if let Some(i) = picked {
+            let map = self.yarg_maps.swap_remove(i);
+            self.apply_yarg(&map);
+        }
+    }
     pub(super) fn bindings_tab(&mut self, ui: &mut Ui) {
         let c = palette(ui);
         let mut notes: Vec<_> = self.settings.notes.keys().copied().collect();
         notes.sort_by_key(|&n| (drummap::info(n).pad, n));
         if notes.is_empty() {
             self.empty(ui,Icon::Bind,"Map your drum pads","Connect your kit and hit each pad and rim, or open a recording. Each MIDI note will appear here.");
+            self.yarg_card(ui);
             return;
         }
         card(ui).show(ui,|ui|{
@@ -23,6 +95,7 @@ impl Session {
                 if self.analysis.is_some()&&ui.link("View results").clicked(){self.tab=Tab::Results;}
             });
         });
+        self.yarg_card(ui);
         let filter = self.binding_filter.trim().to_lowercase();
         notes.retain(|&n| {
             self.settings.label_of(n).to_lowercase().contains(&filter)

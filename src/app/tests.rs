@@ -76,6 +76,41 @@ fn bad_files_and_replacement_do_not_lose_a_take() {
     assert!(s.unsaved && s.rec.is_some() && matches!(s.notice, Some((_, true, _))));
 }
 
+#[test]
+fn yarg_profile_waits_for_a_choice_then_replaces_lanes() {
+    let ctx = Context::default();
+    ctx.set_fonts(fonts());
+    style(&ctx, true, false);
+    let dir = std::env::temp_dir().join(format!("kitdoctor-yarg-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("bindings.json"),
+        r#"{"Version":2,"Profiles":{"abc":{"ModeMappings":{"FourLaneDrums":{"Bindings":{"Drums.Kick":{"Controls":[{"ControlPath":"/<MidiDevice>/note001","Parameters":{"PressPoint":"0.4566929"}}]}}}}}}}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("profiles.json"), r#"[{"Id":"abc","Name":"Me"}]"#).unwrap();
+    let mut s = Session {
+        tab: Tab::Bindings,
+        ..Default::default()
+    };
+    s.settings.observe_note(38);
+    s.load_yarg(&dir.join("profiles.json"));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(s.yarg_maps.len(), 1);
+    assert_eq!(s.settings.lane_of(38), Some(Lane::Red));
+    frame(&ctx, &mut s, vec2(900., 600.), vec![]);
+    let map = s.yarg_maps[0].clone();
+    s.apply_yarg(&map);
+    assert_eq!(s.settings.lane_of(38), None);
+    assert_eq!(s.settings.lane_of(1), Some(Lane::Kick));
+    assert_eq!(s.settings.threshold_of(1), 58);
+    assert!(s.settings.bindings_confirmed && s.yarg_maps.is_empty());
+    frame(&ctx, &mut s, vec2(900., 600.), vec![]);
+    s.load_yarg(&dir.join("bindings.json"));
+    assert!(matches!(s.notice, Some((_, true, _))));
+    assert_eq!(s.settings.lane_of(1), Some(Lane::Kick));
+}
+
 // Exercise real widget layout and pointer handling without opening a MIDI port or writing settings.
 fn frame(ctx: &Context, s: &mut Session, size: Vec2, events: Vec<Event>) {
     let mut out = ctx.run_ui(
